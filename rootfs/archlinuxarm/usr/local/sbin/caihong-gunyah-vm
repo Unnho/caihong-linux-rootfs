@@ -17,6 +17,18 @@
 #
 # Commands: list | new NAME | start NAME | stop NAME | status NAME |
 #           logs NAME (tail -f console log) | run NAME (foreground)
+#
+# Known limitation (crosvm + protected Gunyah guests): host device
+# workers (virtio-gpu, virtio-input, virtio-blk queues) access guest
+# RAM directly, but protected guests' RAM is lent to the hypervisor,
+# so the first guest DMA to those devices SIGBUSes crosvm
+# (BUS_OBJERR in the v_input/gpu/blk worker threads). Guests whose
+# kernels probe virtio-gpu/input or read virtio-blk (Debian/Alpine
+# installers) therefore crash the host; headless serial guests that
+# never touch those paths work fine. GPU=1 is thus only useful for
+# guests that do not probe virtio-gpu/input drivers. Unprotected
+# (shared-memory) VMs are rejected by this firmware ("Legacy RM
+# requires a lent configuration image").
 set -eu
 CDPATH=
 
