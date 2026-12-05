@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (c) 2026 Osilvfe <osilvfe@gmail.com>
+
+# SKhynix HN8T15DEHKX075 and HN8T05DEHKX073 are UFS 3.1 devices that report
+# bQueueDepth = 32 in their device descriptor.  The SM8650 MCQ host advertises
+# 64 transfer request slots, so the SCSI LUN would otherwise be queued much
+# deeper than the device can accept and answer bursts with TASK SET FULL
+# (reported as OCS 4 by older kernels).  Leave two slots free for well-known
+# LUN and power-mode commands, matching the workaround verified in issue #11.
+ACTION=="add|change", SUBSYSTEM=="scsi", ENV{DEVTYPE}=="scsi_device", \
+	KERNELS=="1d84000.ufshc", ATTR{vendor}=="SKhynix*", \
+	ATTR{model}=="HN8T15DEHKX075*", ATTR{type}=="0", ATTR{queue_depth}="30"
+ACTION=="add|change", SUBSYSTEM=="scsi", ENV{DEVTYPE}=="scsi_device", \
+	KERNELS=="1d84000.ufshc", ATTR{vendor}=="SKhynix*", \
+	ATTR{model}=="HN8T05DEHKX073*", ATTR{type}=="0", ATTR{queue_depth}="30"

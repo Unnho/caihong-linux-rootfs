@@ -147,6 +147,7 @@ usr/lib/tmpfiles.d/caihong-alsa.conf
 usr/lib/udev/rules.d/90-caihong-ssc.rules
 usr/lib/udev/rules.d/99-caihong-flashlight.rules
 usr/lib/udev/rules.d/99-caihong-fastrpc.rules
+usr/lib/udev/rules.d/99-caihong-ufs.rules
 var/lib/caihong-ssc/root/sensors/sns_reg.conf
 etc/udev/rules.d/99-caihong-dma-heap.rules
 etc/udev/rules.d/80-caihong-hotspot.rules
@@ -305,6 +306,12 @@ for slice_weight in app.slice:150 background.slice:20 session.slice:200; do
 		failed=1
 	fi
 done
+
+if ! grep -q 'ATTR{queue_depth}="30"' \
+	"$target/usr/lib/udev/rules.d/99-caihong-ufs.rules" 2>/dev/null; then
+	echo "UFS 3.1 queue depth clamp is missing" >&2
+	failed=1
+fi
 
 obsolete_camera_paths='usr/lib/libcamera/ipa/ipa_soft_simple.so
 usr/lib/libcamera/ipa/ipa_soft_simple.so.sign
