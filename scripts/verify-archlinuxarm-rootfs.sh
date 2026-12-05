@@ -313,6 +313,12 @@ if ! grep -q 'ATTR{queue_depth}="30"' \
 	failed=1
 fi
 
+if ! grep -q 'ATTR{queue/read_ahead_kb}="4096"' \
+	"$target/usr/lib/udev/rules.d/99-caihong-ufs.rules" 2>/dev/null; then
+	echo "UFS sequential read-ahead tuning is missing" >&2
+	failed=1
+fi
+
 obsolete_camera_paths='usr/lib/libcamera/ipa/ipa_soft_simple.so
 usr/lib/libcamera/ipa/ipa_soft_simple.so.sign
 usr/lib64/libcamera/ipa/ipa_soft_simple.so

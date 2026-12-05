@@ -13,3 +13,10 @@ ACTION=="add|change", SUBSYSTEM=="scsi", ENV{DEVTYPE}=="scsi_device", \
 ACTION=="add|change", SUBSYSTEM=="scsi", ENV{DEVTYPE}=="scsi_device", \
 	KERNELS=="1d84000.ufshc", ATTR{vendor}=="SKhynix*", \
 	ATTR{model}=="HN8T05DEHKX073*", ATTR{type}=="0", ATTR{queue_depth}="30"
+
+# The 1 MiB default read-ahead does not keep enough requests in flight for a
+# single sequential stream on the HS-G4 link (about 1.4 GB/s measured, against
+# the 2.0 GB/s the device is rated for).  Four MiB restores about 1.8 GB/s
+# single-stream; larger values do not help and only cost page cache.
+ACTION=="add|change", SUBSYSTEM=="block", KERNELS=="1d84000.ufshc", \
+	ATTR{queue/read_ahead_kb}="4096"
