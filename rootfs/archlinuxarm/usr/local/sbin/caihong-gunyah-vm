@@ -53,6 +53,15 @@ load_conf()
 	INITRD=
 	DISK=
 	EXTRA=
+	GPU=0
+	GPU_BACKEND=2d
+	GPU_WIDTH=1280
+	GPU_HEIGHT=800
+	KEYBOARD=
+	MOUSE=
+	NET=
+	NET_MAC=52:54:00:12:34:56
+	ISO=
 	# shellcheck disable=SC1090
 	. "$conf"
 	[ -n "$KERNEL" ] || die "KERNEL is not set in $conf"
@@ -62,6 +71,15 @@ load_conf()
 	fi
 	if [ -n "$DISK" ]; then
 		[ -f "$DISK" ] || die "DISK not found: $DISK"
+	fi
+	if [ -n "$ISO" ]; then
+		[ -f "$ISO" ] || die "ISO not found: $ISO"
+	fi
+	if [ -n "$KEYBOARD" ]; then
+		[ -e "$KEYBOARD" ] || die "KEYBOARD device not found: $KEYBOARD"
+	fi
+	if [ -n "$MOUSE" ]; then
+		[ -e "$MOUSE" ] || die "MOUSE device not found: $MOUSE"
 	fi
 }
 
@@ -105,6 +123,25 @@ run_crosvm()
 		# shellcheck disable=SC2086
 		set -- "$@" $EXTRA
 	fi
+	if [ -n "$ISO" ]; then
+		set -- "$@" --block "path=$ISO,root=false,ro=true"
+	fi
+	if [ "$NET" = tap ]; then
+		# Requires the host TAP from caihong-gunyah-net and (for tap
+		# creation) root or CAP_NET_ADMIN on the crosvm binary.
+		set -- "$@" --net "tap-name=${GUNYAH_TAP:-cgtap0},mac=$NET_MAC"
+	fi
+	if [ "$GPU" = 1 ]; then
+		export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
+		set -- "$@" --gpu "backend=$GPU_BACKEND,width=$GPU_WIDTH,height=$GPU_HEIGHT" \
+			--display-window-keyboard --display-window-mouse
+	fi
+	if [ -n "$KEYBOARD" ]; then
+		set -- "$@" --input "keyboard[path=$KEYBOARD]"
+	fi
+	if [ -n "$MOUSE" ]; then
+		set -- "$@" --input "mouse[path=$MOUSE]"
+	fi
 	set -- "$@" "$KERNEL"
 	if [ "$mode" = fg ]; then
 		exec crosvm --log-level info "$@"
@@ -118,7 +155,14 @@ run_crosvm()
 		nohup crosvm --log-level info "$@" > "$vm_dir/console.log" 2>&1 &
 		child=$!
 		echo $child > "$vm_dir/crosvm.pid"
-		sleep 1
+		# Give VM creation a few seconds: a healthy guest stays up, while
+		# Gunyah init failures exit within about a second (the gpu worker
+		# can also delay the final exit by a few seconds).
+		waited=0
+		while kill -0 "$child" 2>/dev/null && [ "$waited" -lt 6 ]; do
+			sleep 1
+			waited=$((waited + 1))
+		done
 		if kill -0 "$child" 2>/dev/null; then
 			echo "started '$name' (pid $child, attempt $attempt), log: $vm_dir/console.log"
 			return 0

@@ -1,0 +1,92 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (c) 2026 Osilvfe <osilvfe@gmail.com>
+#
+# caihong-gunyah-net: TAP + NAT network for a crosvm Gunyah guest.
+#
+# crosvm's slirp backend is Windows-only, so Linux guests get a host TAP
+# device with dnsmasq doing DHCP and DNS and iptables masquerading the
+# guest address out through the host uplink.
+#
+# Usage:
+#   caihong-gunyah-net up    [guest-ip]   # default guest IP 10.77.0.2
+#   caihong-gunyah-net down
+#   caihong-gunyah-net status
+set -eu
+CDPATH=
+
+tap=${GUNYAH_TAP:-cgtap0}
+subnet=10.77.0.0/24
+gateway=10.77.0.1
+guest_ip=${2:-10.77.0.2}
+netmask=255.255.255.0
+dns=10.77.0.1
+state_dir=/run/caihong-gunyah-net
+dnsmasq_pid=
+
+die()
+{
+	echo "caihong-gunyah-net: $*" >&2
+	exit 1
+}
+
+uplink()
+{
+	ip -4 route show default | awk '/default/ {print $5; exit}'
+}
+
+up()
+{
+	[ -e "/sys/class/net/$tap" ] || sudo ip tuntap add dev "$tap" mode tap
+	sudo ip addr replace "$gateway/$netmask" dev "$tap"
+	sudo ip link set "$tap" up
+	uplink=$(uplink)
+	[ -n "$uplink" ] || die "no default uplink route found on the host"
+	# NAT the guest subnet out through the uplink.
+	sudo iptables -t nat -C POSTROUTING -s "$subnet" -o "$uplink" -j MASQUERADE 2>/dev/null || \
+		sudo iptables -t nat -A POSTROUTING -s "$subnet" -o "$uplink" -j MASQUERADE
+	sudo iptables -C FORWARD -i "$tap" -o "$uplink" -j ACCEPT 2>/dev/null || \
+		sudo iptables -A FORWARD -i "$tap" -o "$uplink" -j ACCEPT
+	sudo iptables -C FORWARD -i "$uplink" -o "$tap" -m state --state RELATED,ESTABLISHED -j ACCEPT 2>/dev/null || \
+		sudo iptables -A FORWARD -i "$uplink" -o "$tap" -m state --state RELATED,ESTABLISHED -j ACCEPT
+	sudo mkdir -p "$state_dir"
+	# dnsmasq serves DHCP and DNS on the TAP device.
+	sudo pkill -F "$state_dir/dnsmasq.pid" 2>/dev/null || true
+	sudo dnsmasq --interface="$tap" --bind-interfaces --except-interface=lo \
+		--dhcp-range="$guest_ip,10.77.0.254,255.255.255.0,12h" \
+		--dhcp-option=3,"$gateway" --dhcp-option=6,"$dns" \
+		--no-hosts --port=0 --user=root \
+		--pid-file="$state_dir/dnsmasq.pid"
+	echo "$tap" > "$state_dir/tap"
+	echo "$guest_ip" > "$state_dir/guest-ip"
+	echo "$uplink" > "$state_dir/uplink"
+	echo "network up: tap=$tap guest=$guest_ip gateway=$gateway uplink=$uplink"
+	echo "point the guest at the TAP device with crosvm --net tap-name=$tap,mac=52:54:00:12:34:56"
+}
+
+down()
+{
+	[ -f "$state_dir/dnsmasq.pid" ] && sudo pkill -F "$state_dir/dnsmasq.pid" 2>/dev/null || true
+	sudo ip link del "$tap" 2>/dev/null || true
+	sudo rm -rf "$state_dir"
+	echo "network down"
+}
+
+status()
+{
+	if [ -e "/sys/class/net/$tap" ]; then
+		echo "tap $tap: up"
+		ip -4 addr show dev "$tap" | sed -n 's/.*inet \([0-9./]*\).*/  address \1/p'
+		[ -f "$state_dir/guest-ip" ] && echo "  guest $(cat "$state_dir/guest-ip")"
+		[ -f "$state_dir/uplink" ] && echo "  uplink $(cat "$state_dir/uplink")"
+	else
+		echo "tap $tap: down"
+	fi
+}
+
+case ${1:-status} in
+	up) up ;;
+	down) down ;;
+	status) status ;;
+	*) die "usage: caihong-gunyah-net up|down|status" ;;
+esac
