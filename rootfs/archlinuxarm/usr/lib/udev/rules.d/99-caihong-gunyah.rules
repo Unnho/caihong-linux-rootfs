@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (c) 2026 Osilvfe <osilvfe@gmail.com>
+
+# Qualcomm Gunyah VMs (crosvm) open /dev/gunyah directly.  The node defaults
+# to root-only, so hand it to the kvm group; paired with the memlock limits
+# in etc/security/limits.d/99-caihong-gunyah.conf this lets group members
+# run protected guests without root (guest RAM is pinned/lent to Gunyah).
+KERNEL=="gunyah", GROUP="kvm", MODE="0660"
