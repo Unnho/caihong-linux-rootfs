@@ -45,8 +45,23 @@ jobs:
               ;;
           esac
           git clone --depth 1 --branch "$CROSVM_REF" \
-            https://github.com/google/crosvm.git crosvm
+            https://github.com/google/crosvm.git crosvm 2>/dev/null || {
+            # A commit SHA is not a branch; fetch it explicitly.
+            rm -rf crosvm
+            git init -q crosvm
+            git -C crosvm remote add origin https://github.com/google/crosvm.git
+            git -C crosvm fetch --depth 1 origin "$CROSVM_REF"
+            git -C crosvm checkout -q FETCH_HEAD
+          }
           git -C crosvm submodule update --init --depth 1 third_party/minijail
+
+      - name: Apply local crosvm patches
+        run: |
+          for patch in "$GITHUB_WORKSPACE"/patches/crosvm-*.patch; do
+            [ -e "$patch" ] || continue
+            echo "applying $(basename "$patch")"
+            git -C crosvm apply "$patch"
+          done
 
       - name: Build crosvm (gunyah, net, slirp, qcow, gpu)
         run: |

@@ -1,0 +1,21 @@
+diff --git a/hypervisor/src/gunyah/mod.rs b/hypervisor/src/gunyah/mod.rs
+index 4ed4956..7069fa4 100644
+--- a/hypervisor/src/gunyah/mod.rs
++++ b/hypervisor/src/gunyah/mod.rs
+@@ -253,7 +253,15 @@ impl GunyahVm {
+             let lend = if cfg.protection_type.isolates_memory() {
+                 match region.options.purpose {
+                     MemoryRegionPurpose::Bios => true,
+-                    MemoryRegionPurpose::GuestMemoryRegion => true,
++                    // For protected VMs without firmware the resident RM only
++                    // requires the lent configuration image (the Bios/file-backed
++                    // region). Sharing guest RAM keeps virtio queue rings and
++                    // device buffers accessible to the host device workers;
++                    // lending them makes every device access fault with SIGBUS.
++                    MemoryRegionPurpose::GuestMemoryRegion => !matches!(
++                        cfg.protection_type,
++                        crate::ProtectionType::ProtectedWithoutFirmware
++                    ),
+                     #[cfg(target_arch = "aarch64")]
+                     MemoryRegionPurpose::ProtectedFirmwareRegion => true,
+                     MemoryRegionPurpose::ReservedMemory => true,
