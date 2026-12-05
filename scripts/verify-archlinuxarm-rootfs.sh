@@ -150,6 +150,7 @@ usr/lib/udev/rules.d/99-caihong-fastrpc.rules
 usr/lib/udev/rules.d/99-caihong-ufs.rules
 usr/lib/udev/rules.d/99-caihong-gunyah.rules
 etc/security/limits.d/99-caihong-gunyah.conf
+usr/local/sbin/caihong-gunyah-vm
 var/lib/caihong-ssc/root/sensors/sns_reg.conf
 etc/udev/rules.d/99-caihong-dma-heap.rules
 etc/udev/rules.d/80-caihong-hotspot.rules
@@ -330,6 +331,12 @@ fi
 if ! grep -qx '@kvm hard memlock unlimited' \
 	"$target/etc/security/limits.d/99-caihong-gunyah.conf" 2>/dev/null; then
 	echo "Gunyah crosvm memlock limits are missing" >&2
+	failed=1
+fi
+
+if ! grep -q -- '--hypervisor gunyah' \
+	"$target/usr/local/sbin/caihong-gunyah-vm" 2>/dev/null; then
+	echo "Gunyah VM manager is missing" >&2
 	failed=1
 fi
 

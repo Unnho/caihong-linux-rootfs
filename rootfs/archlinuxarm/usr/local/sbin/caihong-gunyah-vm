@@ -1,0 +1,214 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (c) 2026 Osilvfe <osilvfe@gmail.com>
+#
+# caihong-gunyah-vm: minimal lifecycle manager for crosvm Gunyah guests.
+#
+# Each VM is a directory $HOME/gunyah-vms/<name>/ containing vm.conf:
+#   MEM=1024            guest RAM in MiB (1024 is the largest size verified
+#                       on Caihong's resident Gunyah firmware; 2048 fails
+#                       parcel allocation with ENOMEM)
+#   CPUS=2
+#   KERNEL=/path/Image  guest kernel (required)
+#   INITRD=/path/initrd.cpio.gz
+#   DISK=/path/disk.img         attached as virtio-blk root disk
+#   PARAMS='console=ttyAMA0 root=/dev/vda'
+#   EXTRA='--cpus 2'            extra crosvm run arguments (word-split)
+#
+# Commands: list | new NAME | start NAME | stop NAME | status NAME |
+#           logs NAME (tail -f console log) | run NAME (foreground)
+set -eu
+CDPATH=
+
+base=${GUNYAH_VMS_DIR:-$HOME/gunyah-vms}
+cmd=${1:-list}
+name=${2:-}
+
+die()
+{
+	echo "caihong-gunyah-vm: $*" >&2
+	exit 1
+}
+
+check_name()
+{
+	case $name in
+		''|*[!A-Za-z0-9_-]*)
+			die "usage: caihong-gunyah-vm ${cmd} NAME"
+			;;
+	esac
+}
+
+vm_dir="$base/$name"
+
+load_conf()
+{
+	conf="$vm_dir/vm.conf"
+	[ -f "$conf" ] || die "no such VM '$name' (missing $conf)"
+	MEM=1024
+	CPUS=2
+	SWIOTLB=64
+	PARAMS='console=ttyAMA0'
+	KERNEL=
+	INITRD=
+	DISK=
+	EXTRA=
+	# shellcheck disable=SC1090
+	. "$conf"
+	[ -n "$KERNEL" ] || die "KERNEL is not set in $conf"
+	[ -f "$KERNEL" ] || die "KERNEL not found: $KERNEL"
+	if [ -n "$INITRD" ]; then
+		[ -f "$INITRD" ] || die "INITRD not found: $INITRD"
+	fi
+	if [ -n "$DISK" ]; then
+		[ -f "$DISK" ] || die "DISK not found: $DISK"
+	fi
+}
+
+read_pid()
+{
+	pid=
+	if [ -f "$vm_dir/crosvm.pid" ]; then
+		pid=$(cat "$vm_dir/crosvm.pid" 2>/dev/null || true)
+	fi
+}
+
+is_running()
+{
+	read_pid
+	[ -n "$pid" ] && kill -0 "$pid" 2>/dev/null
+}
+
+# run_crosvm MODE ("bg" or "fg"): builds the crosvm command line from the
+# loaded vm.conf (function-local positional parameters) and launches it.
+run_crosvm()
+{
+	mode=$1
+	ulimit -l unlimited 2>/dev/null || true
+	if [ "$(ulimit -l)" != "unlimited" ]; then
+		echo "caihong-gunyah-vm: warning: memlock limit is $(ulimit -l) KiB;" >&2
+		echo "  protected guests need unlimited memlock (pam_limits for the" >&2
+		echo "  kvm group); launch this from a login shell." >&2
+	fi
+	set -- run --hypervisor gunyah --disable-sandbox \
+		--protected-vm-without-firmware --swiotlb "$SWIOTLB" \
+		--params "$PARAMS" \
+		--mem "$MEM" --cpus "$CPUS"
+	if [ -n "$INITRD" ]; then
+		set -- "$@" -i "$INITRD"
+	fi
+	if [ -n "$DISK" ]; then
+		set -- "$@" --block "path=$DISK,root=true"
+	fi
+	if [ -n "$EXTRA" ]; then
+		# Intentional word splitting of user-supplied extra arguments.
+		# shellcheck disable=SC2086
+		set -- "$@" $EXTRA
+	fi
+	set -- "$@" "$KERNEL"
+	if [ "$mode" = fg ]; then
+		exec crosvm --log-level info "$@"
+	fi
+	# Background start, with bounded retries: creating a protected VM
+	# intermittently fails with ENOSPC/ENOMEM in the Gunyah resource
+	# manager ("Failed to share GUP memory" / parcel allocation) depending
+	# on RM memory-pool state, and usually succeeds on a later attempt.
+	attempt=1
+	while [ "$attempt" -le 5 ]; do
+		nohup crosvm --log-level info "$@" > "$vm_dir/console.log" 2>&1 &
+		child=$!
+		echo $child > "$vm_dir/crosvm.pid"
+		sleep 1
+		if kill -0 "$child" 2>/dev/null; then
+			echo "started '$name' (pid $child, attempt $attempt), log: $vm_dir/console.log"
+			return 0
+		fi
+		if ! grep -aq 'failed to initialize virtual machine' "$vm_dir/console.log"; then
+			echo "started '$name' (pid $child) but it already exited; see $vm_dir/console.log" >&2
+			return 0
+		fi
+		if [ "$attempt" = 5 ]; then
+			rm -f "$vm_dir/crosvm.pid"
+			die "VM '$name' creation keeps failing after 5 attempts (Gunyah RM parcel pool exhausted?); see $vm_dir/console.log"
+		fi
+		echo "VM creation attempt $attempt failed (RM parcel pool busy), retrying..." >&2
+		attempt=$((attempt + 1))
+		sleep 2
+	done
+}
+
+case $cmd in
+	list)
+		[ -d "$base" ] || die "no VMs directory $base (create one with: caihong-gunyah-vm new NAME)"
+		for d in "$base"/*/; do
+			[ -d "$d" ] || continue
+			vm_name=$(basename "$d")
+			vm_dir="$base/$vm_name"
+			if is_running; then
+				state="running (pid $pid)"
+			else
+				state="stopped"
+			fi
+			printf '%-20s %s\n' "$vm_name" "$state"
+		done
+		;;
+	new)
+		check_name
+		[ -d "$vm_dir" ] || mkdir -p "$vm_dir"
+		[ -e "$vm_dir/vm.conf" ] && die "VM '$name' already exists"
+		cat > "$vm_dir/vm.conf" <<-'EOF'
+		# MEM=1024 is the largest guest size verified on Caihong.
+		MEM=1024
+		CPUS=2
+		KERNEL=
+		# INITRD=/path/to/initrd.cpio.gz
+		# DISK=/path/to/disk.img
+		# PARAMS='console=ttyAMA0 root=/dev/vda'
+		# EXTRA=
+		EOF
+		echo "created $vm_dir/vm.conf - set KERNEL (and INITRD/DISK) then: caihong-gunyah-vm start $name"
+		;;
+	start)
+		check_name
+		load_conf
+		is_running && die "VM '$name' is already running (pid $pid)"
+		run_crosvm bg
+		;;
+	run)
+		check_name
+		load_conf
+		is_running && die "VM '$name' is already running (pid $pid)"
+		run_crosvm fg
+		;;
+	stop)
+		check_name
+		[ -d "$vm_dir" ] || die "no such VM '$name'"
+		is_running || die "VM '$name' is not running"
+		kill "$pid" 2>/dev/null || true
+		tries=0
+		while kill -0 "$pid" 2>/dev/null && [ "$tries" -lt 50 ]; do
+			sleep 0.2
+			tries=$((tries + 1))
+		done
+		kill -9 "$pid" 2>/dev/null || true
+		rm -f "$vm_dir/crosvm.pid"
+		echo "stopped '$name'"
+		;;
+	status)
+		check_name
+		[ -d "$vm_dir" ] || die "no such VM '$name'"
+		if is_running; then
+			echo "$name: running (pid $pid)"
+		else
+			echo "$name: stopped"
+		fi
+		;;
+	logs)
+		check_name
+		[ -f "$vm_dir/console.log" ] || die "no console log for '$name' yet"
+		exec tail -n 100 -f "$vm_dir/console.log"
+		;;
+	*)
+		die "usage: caihong-gunyah-vm list|new NAME|start NAME|stop NAME|status NAME|logs NAME|run NAME"
+		;;
+esac
