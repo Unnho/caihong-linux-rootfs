@@ -1,0 +1,16 @@
+[Unit]
+Description=Caihong Gunyah guest (%i) via crosvm
+After=local-fs.target
+
+[Service]
+Type=simple
+# VM definitions live in the owner's home directory; adjust if GUNYAH_VMS_DIR
+# (see caihong-gunyah-vm) points elsewhere.
+Environment=GUNYAH_VMS_DIR=/home/alarm/gunyah-vms
+ExecStart=/usr/local/sbin/caihong-gunyah-vm run %i
+Restart=no
+LimitMEMLOCK=infinity
+TimeoutStopSec=10
+
+[Install]
+WantedBy=multi-user.target

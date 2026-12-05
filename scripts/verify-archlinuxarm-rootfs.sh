@@ -142,6 +142,7 @@ usr/local/lib/caihong-ssc/libssc.so.2
 usr/share/caihong/ssc-build-info
 usr/share/licenses/caihong-ssc/LICENSE.libssc
 usr/lib/systemd/system/caihong-ssc.service
+usr/lib/systemd/system/caihong-gunyah-vm@.service
 usr/lib/systemd/system/iio-sensor-proxy.service.d/caihong-ssc.conf
 usr/lib/tmpfiles.d/caihong-alsa.conf
 usr/lib/udev/rules.d/90-caihong-ssc.rules
