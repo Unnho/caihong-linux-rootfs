@@ -5,8 +5,18 @@ set -eu
 CDPATH=
 
 project_dir=$(cd -- "$(dirname -- "$0")/.." && pwd)
+# Allow a workflow dispatch to build the kernel from another repository or ref
+# without editing the pinned configuration.
+linux_repository_override=${LINUX_REPOSITORY:-}
+linux_ref_override=${LINUX_REF:-}
 # shellcheck source=config/dependencies.env
 . "$project_dir/config/dependencies.env"
+if [ -n "$linux_repository_override" ]; then
+	LINUX_REPOSITORY=$linux_repository_override
+fi
+if [ -n "$linux_ref_override" ]; then
+	LINUX_REF=$linux_ref_override
+fi
 dependency_scope=${DEPENDENCY_SCOPE:-release}
 
 case "$dependency_scope" in

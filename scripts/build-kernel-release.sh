@@ -19,6 +19,12 @@ else
 fi
 kernel_cc=${KERNEL_CC:-${cross_compile}gcc}
 kernel_hostcc=${KERNEL_HOSTCC:-gcc}
+kernel_llvm=${KERNEL_LLVM:-}
+if [ -n "$kernel_llvm" ]; then
+	# The kernel Makefile reads LLVM from the environment like a make variable;
+	# 1 selects clang/ld.lld/llvm-ar and friends.
+	export LLVM=$kernel_llvm
+fi
 cpu_count=$(nproc)
 if [ "$cpu_count" -gt 1 ]; then jobs_default=$((cpu_count - 1)); else jobs_default=1; fi
 jobs=${JOBS:-$jobs_default}
