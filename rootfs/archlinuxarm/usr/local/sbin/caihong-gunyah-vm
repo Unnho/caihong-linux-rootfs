@@ -133,7 +133,16 @@ run_crosvm()
 	fi
 	if [ "$GPU" = 1 ]; then
 		export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
+		# crosvm only tries the Wayland display backend when a wayland
+		# socket is given explicitly; otherwise it falls back to X11/stub
+		# and the display fails to open.
+		wl_sock=${WAYLAND_DISPLAY:-wayland-1}
+		case $wl_sock in
+			/*) ;;
+			*) wl_sock=$XDG_RUNTIME_DIR/$wl_sock ;;
+		esac
 		set -- "$@" --gpu "backend=$GPU_BACKEND,width=$GPU_WIDTH,height=$GPU_HEIGHT" \
+			--wayland-sock="$wl_sock" \
 			--display-window-keyboard --display-window-mouse
 	fi
 	if [ -n "$KEYBOARD" ]; then
@@ -151,7 +160,7 @@ run_crosvm()
 	# manager ("Failed to share GUP memory" / parcel allocation) depending
 	# on RM memory-pool state, and usually succeeds on a later attempt.
 	attempt=1
-	while [ "$attempt" -le 5 ]; do
+	while [ "$attempt" -le 10 ]; do
 		nohup crosvm --log-level info "$@" > "$vm_dir/console.log" 2>&1 &
 		child=$!
 		echo $child > "$vm_dir/crosvm.pid"
@@ -159,7 +168,7 @@ run_crosvm()
 		# Gunyah init failures exit within about a second (the gpu worker
 		# can also delay the final exit by a few seconds).
 		waited=0
-		while kill -0 "$child" 2>/dev/null && [ "$waited" -lt 6 ]; do
+		while kill -0 "$child" 2>/dev/null && [ "$waited" -lt 20 ]; do
 			sleep 1
 			waited=$((waited + 1))
 		done
@@ -171,13 +180,13 @@ run_crosvm()
 			echo "started '$name' (pid $child) but it already exited; see $vm_dir/console.log" >&2
 			return 0
 		fi
-		if [ "$attempt" = 5 ]; then
+		if [ "$attempt" = 10 ]; then
 			rm -f "$vm_dir/crosvm.pid"
-			die "VM '$name' creation keeps failing after 5 attempts (Gunyah RM parcel pool exhausted?); see $vm_dir/console.log"
+			die "VM '$name' creation keeps failing after 10 attempts (Gunyah RM parcel pool exhausted?); see $vm_dir/console.log"
 		fi
 		echo "VM creation attempt $attempt failed (RM parcel pool busy), retrying..." >&2
 		attempt=$((attempt + 1))
-		sleep 2
+		sleep 5
 	done
 }
 
