@@ -48,11 +48,11 @@ jobs:
             https://github.com/google/crosvm.git crosvm
           git -C crosvm submodule update --init --depth 1 third_party/minijail
 
-      - name: Build crosvm (gunyah, net, slirp, qcow, gpu/virgl)
+      - name: Build crosvm (gunyah, net, slirp, qcow, gpu)
         run: |
           cd crosvm
           cargo build --release --no-default-features \
-            --features "gunyah,net,slirp,qcow,gpu,virgl_renderer"
+            --features "gunyah,net,slirp,qcow,gpu"
           strip -s target/release/crosvm
           file target/release/crosvm
           ldd target/release/crosvm || true
